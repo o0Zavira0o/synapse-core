@@ -21,6 +21,7 @@ include_directories(include)
 add_executable(synapse_core 
     src/main.cpp
     src/MemoryArena.cpp
+    src/ThreadPool.cpp
 )
 # Output directory for binaries
 
