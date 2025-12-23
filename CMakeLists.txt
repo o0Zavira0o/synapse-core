@@ -18,7 +18,10 @@ endif()
 include_directories(include)
 
 # Define the executable
-add_executable(synapse_core src/main.cpp)
-
+add_executable(synapse_core 
+    src/main.cpp
+    src/MemoryArena.cpp
+)
 # Output directory for binaries
+
 set(EXECUTABLE_OUTPUT_PATH ${CMAKE_BINARY_DIR}/bin)
