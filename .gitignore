@@ -1,0 +1,23 @@
+# Prerequisites
+*.d
+*.obj
+*.o
+*.inc
+*.swp
+
+# CMake
+CMakeCache.txt
+CMakeFiles
+Makefile
+cmake_install.cmake
+install_manifest.txt
+*.cmake
+
+# Build directory
+build/
+bin/
+lib/
+
+# IDE settings
+.vscode/
+.idea/
