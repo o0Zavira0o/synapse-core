@@ -1,66 +1,65 @@
 #include <iostream>
 #include <chrono>
+#include <sstream> // For parsing string
 #include "MemoryArena.hpp"
 #include "ThreadPool.hpp"
 #include "AgentManager.hpp"
-#include "MessageBus.hpp"
 #include "OrderBook.hpp"
+#include "TcpServer.hpp" 
 
-// Trader Agent Implementation
-class TraderAgent : public Synapse::Agent {
-public:
-    TraderAgent(uint64_t id, std::string name, Synapse::MessageBus* bus, Synapse::OrderBook* book) 
-        : Synapse::Agent(id, name, bus, book) {}
+// A simple parser for text based commands
+// Format: "BUY 90000" or "SELL 90500"
+void handle_client_command(const std::string& cmd, Synapse::OrderBook& book, uint64_t agent_id) {
+    std::stringstream ss(cmd);
+    std::string type_str;
+    double price;
 
-    void update() override {
-        // Simulate random processing latency
-        // std::this_thread::sleep_for(std::chrono::milliseconds(id % 10));
+    ss >> type_str >> price;
 
-        if (id % 2 == 0) {
-            // Buyer Logic (Price centered around 90,000)
-            // Higher ID results in a higher bid price for simulation variety
-            double price = 90000.0 + (id * 10); 
-            Synapse::Order order = {id, id, "BTC/USD", Synapse::OrderType::BUY, price, 1.0};
-            if (order_book) order_book->add_order(order);
-        } else {
-            // Seller Logic (Price centered around 90,000)
-            double price = 90000.0 + ((id-1) * 10); 
-            Synapse::Order order = {id, id, "BTC/USD", Synapse::OrderType::SELL, price, 1.0};
-            if (order_book) order_book->add_order(order);
-        }
+    if (type_str == "BUY") {
+        book.add_order({agent_id, agent_id, "BTC/USD", Synapse::OrderType::BUY, price, 1.0});
+    } else if (type_str == "SELL") {
+        book.add_order({agent_id, agent_id, "BTC/USD", Synapse::OrderType::SELL, price, 1.0});
     }
-};
+}
 
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     std::ios_base::sync_with_stdio(false);
 
-    std::cout << "[INFO] Synapse Core v0.4.0 - Matching Engine" << std::endl;
+    std::cout << "[INFO] Synapse Core v0.5.0 - Networked" << std::endl;
 
     try {
         Synapse::MemoryArena arena(10 * 1024 * 1024);
         Synapse::ThreadPool pool;
         Synapse::AgentManager manager(pool, arena);
-        
-        auto* bus = &manager.get_message_bus();
-        auto* book = &manager.get_order_book();
+        auto& order_book = manager.get_order_book();
 
-        std::cout << "[INIT] Spawning traders..." << std::endl;
-        // Spawning 50 traders to generate sufficient market liquidity/activity
-        for (int i = 0; i < 50; ++i) { 
-            auto agent = std::make_unique<TraderAgent>(i, "Trader-" + std::to_string(i), bus, book);
-            manager.register_agent(std::move(agent));
+        // Define server behavior upon receiving a message
+        auto packet_handler = [&](const std::string& msg) -> std::string {
+            if (msg.empty()) return "EMPTY";
+            
+            // Assign a dummy ID to the external client for now
+            uint64_t external_id = 9999; 
+            
+            try {
+                handle_client_command(msg, order_book, external_id);
+                return "OK: Order Received";
+            } catch (...) {
+                return "ERROR: Invalid Format";
+            }
+        };
+
+        // Initialize and start the server on port 8080
+        Synapse::TcpServer server(8080, packet_handler);
+        server.start();
+
+        std::cout << "[RUN] Synapse is online. Use 'telnet localhost 8080' to trade." << std::endl;
+
+        // Loop forever until Ctrl+C
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
         }
-
-        std::cout << "[RUN] Market Open!" << std::endl;
-
-        // A single cycle is sufficient as agents will place orders and match simultaneously
-        manager.run_cycle();
-        
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-
-        std::cout << "[SHUTDOWN] Stopping Market..." << std::endl;
-        pool.shutdown();
 
     } catch (const std::exception& e) {
         std::cerr << "[CRITICAL] " << e.what() << std::endl;
