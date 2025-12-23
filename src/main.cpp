@@ -2,51 +2,74 @@
 #include <chrono>
 #include "MemoryArena.hpp"
 #include "ThreadPool.hpp"
+#include "AgentManager.hpp"
+#include "MessageBus.hpp"
 
-// Simulate an AI Agent doing some work
-void run_agent_task(int agent_id) {
-    (void)agent_id;
-    // Simulate heavy calculation
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    
-    // Use a string to prevent garbled output in parallel (atomic print is better but keep it simple)
-    // Note: In real production code, we use a logging queue.
-    // std::cout here might look messy because of concurrency, which proves it works!
-}
+// Smart agent that contact other agents
+class SmartAgent : public Synapse::Agent {
+public:
+    SmartAgent(uint64_t id, std::string name, Synapse::MessageBus* bus) 
+        : Synapse::Agent(id, name, bus) {}
+
+    void update() override {
+        // 1. Leader Logic (Agent 0 sends commands)
+        if (id == 0) {
+            // Broadcast a signal to everyone
+            send_message(0, "MARKET_SIGNAL", "BUY_BITCOIN");
+        } 
+        
+        // 2. Follower Logic (Everyone reads mail)
+        auto inbox = read_messages();
+        for (const auto& msg : inbox) {
+            // Check if payload is string
+            if (std::holds_alternative<std::string>(msg.data)) {
+                std::string cmd = std::get<std::string>(msg.data);
+                if (cmd == "BUY_BITCOIN") {
+                    // Avoid console spam, print only for Agent 1 and 2
+                    if (id < 3 && id != 0) {
+                        std::cout << "[MSG] Agent " << id << " received order from " 
+                                  << msg.sender_id << ": " << cmd << std::endl;
+                    }
+                }
+            }
+        }
+    }
+};
 
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
-
     std::ios_base::sync_with_stdio(false);
-    std::cin.tie(NULL);
 
-    std::cout << "[INFO] Synapse Core v0.1.0" << std::endl;
+    std::cout << "[INFO] Synapse Core v0.3.0 - Messaging System" << std::endl;
 
     try {
-        // 1. Setup Memory
-        Synapse::MemoryArena arena(1024 * 1024);
-
-        // 2. Setup Thread Pool (Auto-detect cores)
+        Synapse::MemoryArena arena(10 * 1024 * 1024);
         Synapse::ThreadPool pool;
+        Synapse::AgentManager manager(pool, arena);
 
-        std::cout << "[TEST] Dispatching 100 agent tasks..." << std::endl;
+        // Get bus reference
+        Synapse::MessageBus* bus = &manager.get_message_bus();
 
-        for (int i = 0; i < 100; ++i) {
-            pool.enqueue([i] {
-                // This code runs inside a worker thread
-                run_agent_task(i);
-                if (i % 10 == 0) {
-                     std::cout << "Agent " << i << " processed on Thread ID: " 
-                               << std::this_thread::get_id() << std::endl;
-                }
-            });
+        std::cout << "[INIT] Spawning agents..." << std::endl;
+        for (int i = 0; i < 100; ++i) { // 100 agents is enough for msg test
+            auto agent = std::make_unique<SmartAgent>(i, "Bot-" + std::to_string(i), bus);
+            manager.register_agent(std::move(agent));
         }
 
-        // Wait a bit to let tasks finish (since main exits immediately otherwise)
-        std::this_thread::sleep_for(std::chrono::seconds(2));
+        std::cout << "[RUN] Simulation start." << std::endl;
+
+        for (int cycle = 0; cycle < 5; ++cycle) {
+            manager.run_cycle();
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+
+        // --- FIX SEGMENTATION FAULT ---
+        std::cout << "[SHUTDOWN] Stopping ThreadPool..." << std::endl;
+        pool.shutdown();
+        // ------------------------------
 
     } catch (const std::exception& e) {
-        std::cerr << e.what() << std::endl;
+        std::cerr << "[CRITICAL] " << e.what() << std::endl;
         return 1;
     }
 

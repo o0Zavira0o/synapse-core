@@ -22,6 +22,8 @@ add_executable(synapse_core
     src/main.cpp
     src/MemoryArena.cpp
     src/ThreadPool.cpp
+    src/AgentManager.cpp
+    src/MessageBus.cpp
 )
 # Output directory for binaries
 
