@@ -1,33 +1,49 @@
 #include <iostream>
 #include <chrono>
-#include <sstream> // For parsing string
+#include <sstream>
 #include "MemoryArena.hpp"
 #include "ThreadPool.hpp"
 #include "AgentManager.hpp"
 #include "OrderBook.hpp"
-#include "TcpServer.hpp" 
+#include "TcpServer.hpp"
+#include "WalManager.hpp" 
 
-// A simple parser for text based commands
-// Format: "BUY 90000" or "SELL 90500"
-void handle_client_command(const std::string& cmd, Synapse::OrderBook& book, uint64_t agent_id) {
+void handle_client_command(const std::string& cmd, Synapse::OrderBook& book, Synapse::WalManager& wal, uint64_t agent_id) {
     std::stringstream ss(cmd);
     std::string type_str;
     double price;
 
     ss >> type_str >> price;
 
+    Synapse::Order order;
+    order.id = std::chrono::system_clock::now().time_since_epoch().count(); // Simple Unique ID
+    order.agent_id = agent_id;
+    order.symbol = "BTC/USD";
+    order.quantity = 1.0;
+
     if (type_str == "BUY") {
-        book.add_order({agent_id, agent_id, "BTC/USD", Synapse::OrderType::BUY, price, 1.0});
+        order.type = Synapse::OrderType::BUY;
     } else if (type_str == "SELL") {
-        book.add_order({agent_id, agent_id, "BTC/USD", Synapse::OrderType::SELL, price, 1.0});
+        order.type = Synapse::OrderType::SELL;
+    } else {
+        throw std::runtime_error("Unknown command");
     }
+
+    // Assign the order price
+    order.price = price;
+
+    // 1. Write to disk first for Persistence (WAL)
+    wal.append_order(order);
+
+    // 2. Load into memory (OrderBook)
+    book.add_order(order);
 }
 
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     std::ios_base::sync_with_stdio(false);
 
-    std::cout << "[INFO] Synapse Core v0.5.0 - Networked" << std::endl;
+    std::cout << "[INFO] Synapse Core v0.6.0 - Persistent" << std::endl;
 
     try {
         Synapse::MemoryArena arena(10 * 1024 * 1024);
@@ -35,28 +51,35 @@ int main(int argc, char* argv[]) {
         Synapse::AgentManager manager(pool, arena);
         auto& order_book = manager.get_order_book();
 
-        // Define server behavior upon receiving a message
+        // Initialize the Write-Ahead Logging (WAL) system
+        Synapse::WalManager wal("synapse.wal");
+
+        // --- RECOVERY MODE ---
+        // Restore orders from the previous session
+        std::vector<Synapse::Order> history = wal.load_orders();
+        for (const auto& old_order : history) {
+            order_book.add_order(old_order);
+        }
+        // ---------------------
+
         auto packet_handler = [&](const std::string& msg) -> std::string {
             if (msg.empty()) return "EMPTY";
-            
-            // Assign a dummy ID to the external client for now
             uint64_t external_id = 9999; 
             
             try {
-                handle_client_command(msg, order_book, external_id);
-                return "OK: Order Received";
+                // Pass the WAL manager to the handler for persistence
+                handle_client_command(msg, order_book, wal, external_id);
+                return "OK: Order Persisted & Queued";
             } catch (...) {
                 return "ERROR: Invalid Format";
             }
         };
 
-        // Initialize and start the server on port 8080
         Synapse::TcpServer server(8080, packet_handler);
         server.start();
 
-        std::cout << "[RUN] Synapse is online. Use 'telnet localhost 8080' to trade." << std::endl;
+        std::cout << "[RUN] System Ready. WAL enabled." << std::endl;
 
-        // Loop forever until Ctrl+C
         while (true) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
         }

@@ -26,6 +26,7 @@ add_executable(synapse_core
     src/MessageBus.cpp
     src/OrderBook.cpp
     src/TcpServer.cpp
+    src/WalManager.cpp
 )
 # Output directory for binaries
 
