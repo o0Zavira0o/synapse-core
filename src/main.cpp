@@ -4,34 +4,29 @@
 #include "ThreadPool.hpp"
 #include "AgentManager.hpp"
 #include "MessageBus.hpp"
+#include "OrderBook.hpp"
 
-// Smart agent that contact other agents
-class SmartAgent : public Synapse::Agent {
+// Trader Agent Implementation
+class TraderAgent : public Synapse::Agent {
 public:
-    SmartAgent(uint64_t id, std::string name, Synapse::MessageBus* bus) 
-        : Synapse::Agent(id, name, bus) {}
+    TraderAgent(uint64_t id, std::string name, Synapse::MessageBus* bus, Synapse::OrderBook* book) 
+        : Synapse::Agent(id, name, bus, book) {}
 
     void update() override {
-        // 1. Leader Logic (Agent 0 sends commands)
-        if (id == 0) {
-            // Broadcast a signal to everyone
-            send_message(0, "MARKET_SIGNAL", "BUY_BITCOIN");
-        } 
-        
-        // 2. Follower Logic (Everyone reads mail)
-        auto inbox = read_messages();
-        for (const auto& msg : inbox) {
-            // Check if payload is string
-            if (std::holds_alternative<std::string>(msg.data)) {
-                std::string cmd = std::get<std::string>(msg.data);
-                if (cmd == "BUY_BITCOIN") {
-                    // Avoid console spam, print only for Agent 1 and 2
-                    if (id < 3 && id != 0) {
-                        std::cout << "[MSG] Agent " << id << " received order from " 
-                                  << msg.sender_id << ": " << cmd << std::endl;
-                    }
-                }
-            }
+        // Simulate random processing latency
+        // std::this_thread::sleep_for(std::chrono::milliseconds(id % 10));
+
+        if (id % 2 == 0) {
+            // Buyer Logic (Price centered around 90,000)
+            // Higher ID results in a higher bid price for simulation variety
+            double price = 90000.0 + (id * 10); 
+            Synapse::Order order = {id, id, "BTC/USD", Synapse::OrderType::BUY, price, 1.0};
+            if (order_book) order_book->add_order(order);
+        } else {
+            // Seller Logic (Price centered around 90,000)
+            double price = 90000.0 + ((id-1) * 10); 
+            Synapse::Order order = {id, id, "BTC/USD", Synapse::OrderType::SELL, price, 1.0};
+            if (order_book) order_book->add_order(order);
         }
     }
 };
@@ -40,33 +35,32 @@ int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     std::ios_base::sync_with_stdio(false);
 
-    std::cout << "[INFO] Synapse Core v0.3.0 - Messaging System" << std::endl;
+    std::cout << "[INFO] Synapse Core v0.4.0 - Matching Engine" << std::endl;
 
     try {
         Synapse::MemoryArena arena(10 * 1024 * 1024);
         Synapse::ThreadPool pool;
         Synapse::AgentManager manager(pool, arena);
+        
+        auto* bus = &manager.get_message_bus();
+        auto* book = &manager.get_order_book();
 
-        // Get bus reference
-        Synapse::MessageBus* bus = &manager.get_message_bus();
-
-        std::cout << "[INIT] Spawning agents..." << std::endl;
-        for (int i = 0; i < 100; ++i) { // 100 agents is enough for msg test
-            auto agent = std::make_unique<SmartAgent>(i, "Bot-" + std::to_string(i), bus);
+        std::cout << "[INIT] Spawning traders..." << std::endl;
+        // Spawning 50 traders to generate sufficient market liquidity/activity
+        for (int i = 0; i < 50; ++i) { 
+            auto agent = std::make_unique<TraderAgent>(i, "Trader-" + std::to_string(i), bus, book);
             manager.register_agent(std::move(agent));
         }
 
-        std::cout << "[RUN] Simulation start." << std::endl;
+        std::cout << "[RUN] Market Open!" << std::endl;
 
-        for (int cycle = 0; cycle < 5; ++cycle) {
-            manager.run_cycle();
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        }
+        // A single cycle is sufficient as agents will place orders and match simultaneously
+        manager.run_cycle();
+        
+        std::this_thread::sleep_for(std::chrono::seconds(1));
 
-        // --- FIX SEGMENTATION FAULT ---
-        std::cout << "[SHUTDOWN] Stopping ThreadPool..." << std::endl;
+        std::cout << "[SHUTDOWN] Stopping Market..." << std::endl;
         pool.shutdown();
-        // ------------------------------
 
     } catch (const std::exception& e) {
         std::cerr << "[CRITICAL] " << e.what() << std::endl;

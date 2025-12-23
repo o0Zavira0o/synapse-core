@@ -8,6 +8,7 @@
 #include <memory>
 #include <unordered_map>
 #include <MessageBus.hpp>
+#include "OrderBook.hpp"
 
 namespace Synapse {
 
@@ -24,11 +25,14 @@ namespace Synapse {
 
         // Getter for message bus
         MessageBus& get_message_bus() { return message_bus; }
+        // Getter for OrderBook
+        OrderBook& get_order_book() { return order_book; }
 
     private:
         ThreadPool& thread_pool;
         MemoryArena& memory_arena;
         MessageBus message_bus;
+        OrderBook order_book;
         
         // List of all active agents within the system
         std::vector<std::unique_ptr<Agent>> agents;

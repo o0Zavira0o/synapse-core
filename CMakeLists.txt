@@ -24,6 +24,7 @@ add_executable(synapse_core
     src/ThreadPool.cpp
     src/AgentManager.cpp
     src/MessageBus.cpp
+    src/OrderBook.cpp
 )
 # Output directory for binaries
 
