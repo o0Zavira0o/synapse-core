@@ -16,11 +16,21 @@ namespace Synapse {
 
         // Execute the matching logic (Match Engine Logic)
         void match_orders();
+        
+        //Retrieves copies of the order lists for display/monitoring purposes
+        std::vector<Order> get_bids() const { 
+            // Technical Note: A lock should be acquired here in a production environment;
+            // currently omitted for rapid prototyping/fast reading.
+            return buy_orders; 
+        }
+        std::vector<Order> get_asks() const { 
+            return sell_orders; 
+        }
 
     private:
         std::vector<Order> buy_orders;
         std::vector<Order> sell_orders;
-        std::mutex book_mutex; // باید ترد-سیف باشه
+        std::mutex book_mutex; // Must be Trade-Safe
     };
 
 } // namespace Synapse

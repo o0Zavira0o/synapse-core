@@ -6,83 +6,91 @@
 #include "AgentManager.hpp"
 #include "OrderBook.hpp"
 #include "TcpServer.hpp"
-#include "WalManager.hpp" 
+#include "WalManager.hpp"
+#include "JsonUtils.hpp" // Added for JSON serialization
 
-void handle_client_command(const std::string& cmd, Synapse::OrderBook& book, Synapse::WalManager& wal, uint64_t agent_id) {
+// Handles trading commands (logic remains the same as previous versions)
+std::string handle_trade_command(const std::string& cmd, Synapse::OrderBook& book, Synapse::WalManager& wal) {
     std::stringstream ss(cmd);
     std::string type_str;
     double price;
 
     ss >> type_str >> price;
 
-    Synapse::Order order;
-    order.id = std::chrono::system_clock::now().time_since_epoch().count(); // Simple Unique ID
-    order.agent_id = agent_id;
-    order.symbol = "BTC/USD";
-    order.quantity = 1.0;
-
-    if (type_str == "BUY") {
-        order.type = Synapse::OrderType::BUY;
-    } else if (type_str == "SELL") {
-        order.type = Synapse::OrderType::SELL;
-    } else {
-        throw std::runtime_error("Unknown command");
+    if (type_str != "BUY" && type_str != "SELL") {
+        return "ERROR: Unknown Command";
     }
 
-    // Assign the order price
+    Synapse::Order order;
+    order.id = std::chrono::system_clock::now().time_since_epoch().count();
+    order.agent_id = 9999; // External User
+    order.symbol = "BTC/USD";
+    order.quantity = 1.0;
     order.price = price;
+    order.type = (type_str == "BUY") ? Synapse::OrderType::BUY : Synapse::OrderType::SELL;
 
-    // 1. Write to disk first for Persistence (WAL)
     wal.append_order(order);
-
-    // 2. Load into memory (OrderBook)
     book.add_order(order);
+    
+    return "OK: Order Placed";
+}
+
+// Constructs standard HTTP response headers and body
+std::string make_http_response(const std::string& json_body) {
+    std::stringstream ss;
+    ss << "HTTP/1.1 200 OK\r\n";
+    ss << "Content-Type: application/json\r\n";
+    ss << "Access-Control-Allow-Origin: *\r\n"; // // CORS: Allow all origins for cross-platform access
+    ss << "Content-Length: " << json_body.size() << "\r\n";
+    ss << "Connection: close\r\n";
+    ss << "\r\n"; // End of HTTP headers
+    ss << json_body;
+    return ss.str();
 }
 
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     std::ios_base::sync_with_stdio(false);
 
-    std::cout << "[INFO] Synapse Core v0.6.0 - Persistent" << std::endl;
+    std::cout << "[INFO] Synapse Core v0.7.0 - HTTP API" << std::endl;
 
     try {
         Synapse::MemoryArena arena(10 * 1024 * 1024);
         Synapse::ThreadPool pool;
         Synapse::AgentManager manager(pool, arena);
         auto& order_book = manager.get_order_book();
-
-        // Initialize the Write-Ahead Logging (WAL) system
         Synapse::WalManager wal("synapse.wal");
 
-        // --- RECOVERY MODE ---
-        // Restore orders from the previous session
-        std::vector<Synapse::Order> history = wal.load_orders();
-        for (const auto& old_order : history) {
-            order_book.add_order(old_order);
-        }
-        // ---------------------
+        // Load History
+        auto history = wal.load_orders();
+        for (const auto& o : history) order_book.add_order(o);
 
-        auto packet_handler = [&](const std::string& msg) -> std::string {
-            if (msg.empty()) return "EMPTY";
-            uint64_t external_id = 9999; 
-            
+        // --- The New Handler ---
+        auto request_handler = [&](const std::string& msg) -> std::string {
+            if (msg.empty()) return "";
+
+            // 1. Check if it's HTTP GET
+            if (msg.rfind("GET /book", 0) == 0) { // Starts with "GET /book"
+                std::string json = Synapse::JsonUtils::to_json(order_book.get_bids(), order_book.get_asks());
+                return make_http_response(json);
+            }
+
+            // 2. Otherwise, treat as Telnet Command (BUY/SELL)
             try {
-                // Pass the WAL manager to the handler for persistence
-                handle_client_command(msg, order_book, wal, external_id);
-                return "OK: Order Persisted & Queued";
+                return handle_trade_command(msg, order_book, wal);
             } catch (...) {
                 return "ERROR: Invalid Format";
             }
         };
+        // -----------------------
 
-        Synapse::TcpServer server(8080, packet_handler);
+        Synapse::TcpServer server(8080, request_handler);
         server.start();
 
-        std::cout << "[RUN] System Ready. WAL enabled." << std::endl;
+        std::cout << "[RUN] API available at http://localhost:8080/book" << std::endl;
+        std::cout << "[RUN] Telnet trading still active." << std::endl;
 
-        while (true) {
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-        }
+        while (true) std::this_thread::sleep_for(std::chrono::seconds(1));
 
     } catch (const std::exception& e) {
         std::cerr << "[CRITICAL] " << e.what() << std::endl;
