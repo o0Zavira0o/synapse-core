@@ -8,6 +8,7 @@
 #include "TcpServer.hpp"
 #include "WalManager.hpp"
 #include "JsonUtils.hpp" // Added for JSON serialization
+#include "MarketMakerAgent.hpp"
 
 // Handles trading commands (logic remains the same as previous versions)
 std::string handle_trade_command(const std::string& cmd, Synapse::OrderBook& book, Synapse::WalManager& wal) {
@@ -64,6 +65,35 @@ int main(int argc, char* argv[]) {
         // Load History
         auto history = wal.load_orders();
         for (const auto& o : history) order_book.add_order(o);
+
+        // --- MARKET MAKER BOT ---
+        std::cout << "[INIT] Launching Market Maker Bot..." << std::endl;
+        auto mm_bot = std::make_unique<Synapse::MarketMakerAgent>(
+            777,             // Unique ID assigned to the bot
+            "Whale-Bot",     // Agent name
+            &manager.get_message_bus(), 
+            &order_book, 
+            &wal
+        );
+        manager.register_agent(std::move(mm_bot));
+        
+        // Dispatching the bot to the thread pool to initiate execution.
+        // Since the update() method is not self-looping, the system must 
+        // ensure agents are invoked continuously.
+        // *Strategy Shift*: Delegate agent management to the AgentManager.
+        // Spawning a dedicated thread to constantly trigger 'run_cycle'.
+        
+        std::thread game_loop([&manager, &pool]() {
+            while (true) {
+                // Future check: ensure the pool has not been shut down.
+                // For the current implementation, we assume a continuous run state.
+                manager.run_cycle(); 
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+        game_loop.detach(); // This thread will run indefinitely in the background
+        // ------------------------
+
 
         // --- The New Handler ---
         auto request_handler = [&](const std::string& msg) -> std::string {
