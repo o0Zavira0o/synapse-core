@@ -37,8 +37,8 @@ namespace Synapse {
                 double trade_qty = std::min(bid.quantity, ask.quantity);
                 double trade_price = ask.price; // Execution price usually follows the Maker's price
 
-                std::cout << "[TRADE] MATCHED! " << trade_qty << " BTC @ $" << trade_price 
-                          << " (Buyer: " << bid.agent_id << ", Seller: " << ask.agent_id << ")" << std::endl;
+                // std::cout << "[TRADE] MATCHED! " << trade_qty << " BTC @ $" << trade_price 
+                //          << " (Buyer: " << bid.agent_id << ", Seller: " << ask.agent_id << ")" << std::endl;
 
                 // Update remaining quantities
                 bid.quantity -= trade_qty;

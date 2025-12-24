@@ -1,25 +1,16 @@
 cmake_minimum_required(VERSION 3.15)
+project(Synapse VERSION 0.8.0 LANGUAGES CXX)
 
-# Project Name and Version
-project(Synapse VERSION 0.1.0 LANGUAGES CXX)
-
-# Specify C++ Standard (We need C++20 for coroutines and concepts)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-# Compiler Warnings (High strictness is professional)
-if(MSVC)
-    add_compile_options(/W4 /WX)
-else()
-    add_compile_options(-Wall -Wextra -Wpedantic -Werror)
-endif()
+# Optimization settings for maximum speed (Release Mode)
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native")
 
-# Include directories
 include_directories(include)
 
-# Define the executable
-add_executable(synapse_core 
-    src/main.cpp
+# Common source files (all except main.cpp and benchmark.cpp)
+set(COMMON_SOURCES
     src/MemoryArena.cpp
     src/ThreadPool.cpp
     src/AgentManager.cpp
@@ -28,6 +19,9 @@ add_executable(synapse_core
     src/TcpServer.cpp
     src/WalManager.cpp
 )
-# Output directory for binaries
 
-set(EXECUTABLE_OUTPUT_PATH ${CMAKE_BINARY_DIR}/bin)
+# Main application (Server)
+add_executable(synapse_core src/main.cpp ${COMMON_SOURCES})
+
+# Benchmark application (New)
+add_executable(synapse_bench src/benchmark.cpp ${COMMON_SOURCES})
